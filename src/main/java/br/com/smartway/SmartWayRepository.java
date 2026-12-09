@@ -12,6 +12,7 @@ import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
+import java.sql.Statement;
 
 import static br.com.smartway.Acessibilidade.*;
 
@@ -75,7 +76,7 @@ class SmartWayRepository {
                     INSERT INTO observacao
                         (trecho_id, observado_em, piso, tem_degrau, tem_rampa, bloqueado, descricao)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, new String[]{"ID"});
+                    """, Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, observacao.trechoId());
             statement.setObject(2, observacao.observadoEm());
             statement.setString(3, observacao.piso().name());
