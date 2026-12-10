@@ -12,7 +12,7 @@ import java.util.Objects;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
-import java.sql.Statement;
+import org.springframework.transaction.annotation.Transactional;
 
 import static br.com.smartway.Acessibilidade.*;
 
@@ -69,6 +69,7 @@ class SmartWayRepository {
                 """, this::lerObservacao, trechoId).stream().findFirst().orElse(null);
     }
 
+    @Transactional
     Observacao salvar(Observacao observacao) {
         var chave = new GeneratedKeyHolder();
         jdbc.update(connection -> {
@@ -76,7 +77,7 @@ class SmartWayRepository {
                     INSERT INTO observacao
                         (trecho_id, observado_em, piso, tem_degrau, tem_rampa, bloqueado, descricao)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, Statement.RETURN_GENERATED_KEYS);
+                    """, new String[]{"id"});
             statement.setLong(1, observacao.trechoId());
             statement.setObject(2, observacao.observadoEm());
             statement.setString(3, observacao.piso().name());
