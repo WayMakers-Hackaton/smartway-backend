@@ -117,11 +117,11 @@ jobs:
           sha256sum --check backend-image.tar.sha256
           docker load --input backend-image.tar
       - name: Deploy using the pinned infrastructure action
-        uses: WayMakers-Hackaton/smartway-infra-config/.github/actions/deploy-develop@cb616d69885537d43b78c9a81cdd559b9fb9fe9f
+        uses: WayMakers-Hackaton/smartway-infra-config/.github/actions/deploy-develop@9bd250a0f9c89e14fc01f33975d40c3b0164cb92
         with:
           role_arn: ${{ vars.AWS_INFRA_ROLE_ARN }}
           region: ${{ vars.AWS_REGION }}
           state_bucket: ${{ vars.STATE_BUCKET }}
           tfvars_json: ${{ vars.TFVARS_JSON }}
           image: smartway-backend:ci-${{ github.sha }}
-          infra_commit: cb616d69885537d43b78c9a81cdd559b9fb9fe9f
+          infra_commit: 9bd250a0f9c89e14fc01f33975d40c3b0164cb92
