@@ -1,0 +1,5 @@
+# Enviar somente os arquivos necessários ao build Maven.
+**
+!pom.xml
+!src/
+!src/**
