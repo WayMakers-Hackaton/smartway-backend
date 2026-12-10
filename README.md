@@ -14,6 +14,53 @@ Nesta primeira versão, deixei dois percursos de exemplo para a gente testar o m
 
 Se você usa o terminal com Maven instalado, também pode rodar com `mvn spring-boot:run`.
 
+## Como rodar com Docker
+
+O Dockerfile compila e executa os testes com Maven e Java 21. A imagem final usa somente
+o JRE 21, executa como usuário sem root e inclui `curl` e o bundle de certificados
+do RDS em `/app/rds-ca.pem`. As imagens base estão fixadas por digest; atualize os
+digests periodicamente para receber atualizações. O bundle vem do
+[endereço oficial da AWS](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+durante o build; reconstrua com `--no-cache` quando precisar atualizá-lo.
+
+```bash
+docker build --platform linux/amd64 -t smartway-backend:local .
+```
+
+O cache Maven é mantido pelo BuildKit entre builds. O `.dockerignore` limita o contexto
+ao `pom.xml` e ao código em `src`, deixando fora `.git`, `.env` e artefatos locais.
+Java e Maven não precisam estar instalados na máquina.
+
+Para usar o PostgreSQL e as configurações do repositório de infraestrutura, entre
+na pasta `smartway-infra-config`, copie `.env.example` para `.env`, preencha
+`DB_PASSWORD` e execute:
+
+```bash
+docker compose --profile backend up --build -d --wait
+```
+
+O Compose fornece `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME` e
+`SPRING_DATASOURCE_PASSWORD`. Para executar a imagem em outra rede Docker, forneça
+essas mesmas variáveis apontando para um PostgreSQL acessível; `localhost` dentro
+do container aponta para o próprio container. Credenciais são fornecidas apenas
+na execução.
+
+A aplicação escuta na porta 8080. A imagem aceita filesystem somente leitura desde
+que `/tmp` seja gravável, como já configurado no Compose. O heap Java usa até 70%
+do limite de memória do container; `JAVA_TOOL_OPTIONS` pode ser sobrescrito na
+execução para ajustar a JVM.
+
+O health check consulta `GET /actuator/health/readiness`. **Enquanto o backend não
+fornecer esse endpoint, o container não ficará saudável e o `--wait` do Compose
+falhará**, mesmo que a API já responda. A correção do POST de observações com
+PostgreSQL também é uma pendência da aplicação e não é resolvida pelo Dockerfile.
+
+Para cloud, ainda é necessário separar o seed de demonstração da inicialização,
+entregar o comando real de migração e atender ao contrato de integração da
+infraestrutura. A presença do bundle RDS não substitui configurar a URL JDBC
+com `sslmode=verify-full` e `sslrootcert=/app/rds-ca.pem`. O Dockerfile não publica
+imagem nem habilita o serviço na AWS.
+
 ## Como o front pode chamar a API
 
 Com o back-end rodando, a URL base é `http://localhost:8080/api`. A API já aceita chamadas do front rodando em `http://localhost:4200`. Se o front usar outro endereço ou porta, ajuste `smartway.frontend-origin` no `application.properties` ou defina `SMARTWAY_FRONTEND_ORIGIN`.
@@ -76,6 +123,10 @@ Para testar a validação, troque `"temRampa": true` por `"temRampa": null` e en
 
 ## Dados da demonstração e testes
 
-O H2 é iniciado junto com a API. Ao reiniciar a aplicação, o banco volta aos dados de exemplo. Para trocar os nomes ou as coordenadas dos percursos da demonstração, edite `src/main/resources/data.sql`.
+A API usa PostgreSQL; o H2 é utilizado somente nos testes automatizados. Na configuração
+atual, `schema.sql` e `data.sql` são executados na inicialização, usando verificações
+de existência para os dados de exemplo. Reiniciar a API não apaga o banco PostgreSQL.
+Para trocar os nomes ou as coordenadas dos percursos da demonstração, edite
+`src/main/resources/data.sql`.
 
 Testei as chamadas localmente com o Eclipse e o Thunder Client. O projeto também inclui testes automatizados. Para rodar, use `mvn test` ou **Run As → JUnit Test** no Eclipse.
