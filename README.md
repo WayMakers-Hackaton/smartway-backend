@@ -61,6 +61,86 @@ infraestrutura. A presença do bundle RDS não substitui configurar a URL JDBC
 com `sslmode=verify-full` e `sslrootcert=/app/rds-ca.pem`. O Dockerfile não publica
 imagem nem habilita o serviço na AWS.
 
+## Pipeline e ambientes
+
+O workflow `.github/workflows/ci.yml` valida pull requests com destino a `develop`
+ou `main` e pushes nessas duas branches. Também pode ser executado manualmente
+pela aba Actions, depois de estar presente na branch padrão do GitHub.
+
+São dois checks, executados em sequência:
+
+1. **Maven verify**: configura Java 21, usa cache Maven e executa
+   `mvn --batch-mode --no-transfer-progress verify`, incluindo testes e empacotamento.
+   Os testes atuais usam H2, sem banco externo ou credenciais.
+2. **Docker build**: valida o Dockerfile completo para `linux/amd64`, com cache
+   BuildKit. O Dockerfile também executa `mvn verify` dentro do estágio de build.
+
+As Actions estão fixadas por commit. Execuções antigas da mesma branch ou PR são
+canceladas quando chega uma atualização. A CI tem apenas permissão de leitura do
+repositório, não usa GitHub Environments e não depende de secrets AWS.
+O build não publica a imagem nem inicia a API; passar na CI não comprova readiness
+ou integração com PostgreSQL.
+
+### Organização dos ambientes
+
+O fluxo adotado é `feature/*` → PR para `develop` → validação em desenvolvimento
+→ PR para `main` → promoção para produção.
+
+| Branch do backend | GitHub Environment previsto | Uso |
+| --- | --- | --- |
+| `develop` | `develop` | Integração e validação antes de produção |
+| `main` | `production` | Versão aprovada para uso em produção |
+
+Branch e GitHub Environment são configurações diferentes. Nesta etapa, o workflow
+implementa apenas a CI. Os Environments serão usados pelos jobs de publicação e
+deploy, quando esses jobs forem implementados.
+
+Configuração a realizar no GitHub:
+
+- Habilitar GitHub Actions e permitir as Actions usadas no workflow.
+- Em `develop` e `main`, configurar proteção de branch ou rulesets para exigir PR
+  e os checks **Maven verify** e **Docker build** antes do merge. Os checks precisam
+  aparecer em uma execução para serem selecionados na configuração.
+- Ao implementar a publicação, criar `develop` e `production` em
+  **Settings → Environments** no repositório do backend, restringindo-os às branches
+  `develop` e `main`, respectivamente. Configurar aprovação para produção conforme
+  os recursos disponíveis no plano GitHub.
+
+### Próxima etapa: publicação e deploy
+
+Cada Environment do backend terá suas próprias variáveis propostas para publicação:
+
+| Variável | Valor esperado |
+| --- | --- |
+| `AWS_REGION` | Região AWS do ambiente |
+| `AWS_PUBLISH_ROLE_ARN` | ARN da role OIDC limitada à publicação no ECR daquele ambiente |
+| `ECR_REPOSITORY_URL` | URL completa do repositório ECR, sem tag ou digest |
+
+Essas variáveis ainda não são consumidas pela CI. A role deve confiar no subject
+OIDC exato do repositório e Environment; a autenticação será temporária, sem chaves
+AWS permanentes no GitHub. Senhas do banco continuam no Secrets Manager e são
+fornecidas à aplicação na execução.
+
+O backend publicará uma imagem identificada pelo commit e entregará seu digest
+`sha256:...`. Produção deverá receber a mesma imagem validada em `develop`, sem
+recompilação; se os registros ECR forem separados, será necessário copiar a imagem
+e conferir que o digest foi preservado.
+
+O deploy pertence ao repositório `smartway-infra-config`, cujos workflows de plan e
+apply executam na branch `main` e selecionam o Environment `develop` ou `production`.
+As restrições de branch dos Environments da infraestrutura são, portanto, próprias
+daquele repositório. Inicialmente, o digest pode ser informado manualmente ao plan;
+um disparo automático entre repositórios exigirá uma integração GitHub específica.
+
+Antes de habilitar deploy, atender ao contrato em
+`smartway-infra-config/docs/integracao-backend.md`: readiness, migrações reais,
+usuário limitado do banco, TLS RDS e seed de demonstração separado da inicialização
+em cloud. A pendência do POST com PostgreSQL também precisa ser resolvida e validada.
+
+Referências: [CI Java com Maven](https://docs.github.com/en/actions/tutorials/build-and-test-code/java-with-maven),
+[GitHub Environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+e [OIDC com AWS](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws).
+
 ## Como o front pode chamar a API
 
 Com o back-end rodando, a URL base é `http://localhost:8080/api`. A API já aceita chamadas do front rodando em `http://localhost:4200`. Se o front usar outro endereço ou porta, ajuste `smartway.frontend-origin` no `application.properties` ou defina `SMARTWAY_FRONTEND_ORIGIN`.
