@@ -7,14 +7,14 @@ Nesta versão, a API disponibiliza destinos e percursos previamente cadastrados,
 ## 1. Tecnologias utilizadas
 
 - **Java 21**
-- **Spring Boot 3.5.8**
+- **Spring Boot 4.0.10** com Jackson 3
 - **Spring Web:** criação dos endpoints REST.
 - **Spring JDBC:** acesso ao banco de dados.
 - **PostgreSQL:** banco de dados utilizado na execução normal da aplicação.
 - **H2:** banco em memória utilizado nos testes automatizados.
 - **Spring Boot Actuator:** endpoint de saúde e prontidão da aplicação.
 - **Springdoc OpenAPI / Swagger:** documentação interativa da API.
-- **JUnit 5, Spring Boot Test e MockMvc:** testes automatizados.
+- **JUnit Jupiter, Spring Boot Test e MockMvc:** testes automatizados.
 
 ## 2. Estrutura do projeto
 
@@ -257,7 +257,7 @@ A resposta não expõe detalhes internos da conexão. Esse endpoint pode ser uti
 
 ## 10. Testes automatizados
 
-Os testes automatizados utilizam JUnit 5, Spring Boot Test e MockMvc. Eles são executados com H2 em memória, sem exigir uma conexão com PostgreSQL.
+Os testes automatizados utilizam JUnit Jupiter, Spring Boot Test e MockMvc. Eles são executados com H2 em memória, sem exigir uma conexão com PostgreSQL.
 
 O arquivo `src/test/resources/application.properties` configura o H2 e as propriedades do Actuator para o ambiente de testes. Os scripts `schema.sql` e `data.sql` são utilizados para preparar os dados de teste.
 
