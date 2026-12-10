@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(classes = SmartWayApplication.class)
 @AutoConfigureMockMvc
 @Transactional
 class SmartWayApiTest {
@@ -62,5 +62,14 @@ class SmartWayApiTest {
                 .andExpect(jsonPath("$.campo").value("evitar"));
         api.perform(get("/api/trechos/999/observacoes"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void readinessDeveRetornarStatusUpQuandoBancoEstiverDisponivel()
+            throws Exception {
+
+        api.perform(get("/actuator/health/readiness"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"));
     }
 }
