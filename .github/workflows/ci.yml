@@ -4,15 +4,21 @@ on:
   pull_request:
     branches: [develop, main]
   push:
-    branches: [develop, main]
+    branches: [develop, main, 'feat/**']
   workflow_dispatch:
+    inputs:
+      deploy_develop:
+        description: Deploy the scanned image to develop after CI succeeds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: backend-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Keep an in-flight Terraform apply running when another commit arrives.
+  cancel-in-progress: false
 
 jobs:
   tests:
@@ -36,10 +42,12 @@ jobs:
         run: mvn --batch-mode --no-transfer-progress verify
 
   docker:
-    name: Docker build
+    name: Docker build and security scan
     needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      image_artifact: ${{ steps.archive.outputs.name }}
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -55,6 +63,97 @@ jobs:
           context: .
           platforms: linux/amd64
           push: false
+          load: true
+          no-cache-filters: runtime
           tags: smartway-backend:ci-${{ github.sha }}
           cache-from: type=gha,scope=backend-ci
           cache-to: type=gha,mode=max,scope=backend-ci
+
+      - name: Scan image for high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: smartway-backend:ci-${{ github.sha }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          format: table
+
+      - name: Preserve scanned image for deployment
+        id: archive
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && inputs.deploy_develop)
+        run: |
+          docker save "smartway-backend:ci-$GITHUB_SHA" -o backend-image.tar
+          sha256sum backend-image.tar > backend-image.tar.sha256
+          echo "name=backend-image-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.archive.outcome == 'success'
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: |
+            backend-image.tar
+            backend-image.tar.sha256
+          compression-level: 0
+          retention-days: 1
+
+  deploy_develop:
+    name: Deploy develop
+    needs: [tests, docker]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && inputs.deploy_develop && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/feat/backend-runtime-security'))
+    runs-on: ubuntu-24.04
+    environment: develop
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-develop
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.docker.outputs.image_artifact }}
+      - name: Verify and load the scanned image
+        run: |
+          sha256sum --check backend-image.tar.sha256
+          docker load --input backend-image.tar
+      - name: Deploy using the pinned infrastructure action
+        uses: WayMakers-Hackaton/smartway-infra-config/.github/actions/deploy-develop@19a2aa43a546b867bf277924bf801661dd2d704a
+        with:
+          role_arn: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+          state_bucket: ${{ vars.STATE_BUCKET }}
+          tfvars_json: ${{ vars.TFVARS_JSON }}
+          image: smartway-backend:ci-${{ github.sha }}
+          infra_commit: 19a2aa43a546b867bf277924bf801661dd2d704a
+
+  deploy_production:
+    name: Deploy production
+    needs: [tests, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.docker.outputs.image_artifact }}
+      - name: Verify and load the scanned image
+        run: |
+          sha256sum --check backend-image.tar.sha256
+          docker load --input backend-image.tar
+      - name: Deploy using the pinned production action
+        uses: WayMakers-Hackaton/smartway-infra-config/.github/actions/deploy-production@4992fd467a52181f76201fe902f1cd02744ded83
+        with:
+          role_arn: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+          state_bucket: ${{ vars.STATE_BUCKET }}
+          tfvars_json: ${{ vars.TFVARS_JSON }}
+          image: smartway-backend:ci-${{ github.sha }}
+          infra_commit: 4992fd467a52181f76201fe902f1cd02744ded83
