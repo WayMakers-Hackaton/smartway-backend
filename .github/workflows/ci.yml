@@ -78,9 +78,9 @@ jobs:
           exit-code: '1'
           format: table
 
-      - name: Preserve scanned image for develop deployment
+      - name: Preserve scanned image for deployment
         id: archive
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && inputs.deploy_develop)
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && inputs.deploy_develop)
         run: |
           docker save "smartway-backend:ci-$GITHUB_SHA" -o backend-image.tar
           sha256sum backend-image.tar > backend-image.tar.sha256
@@ -126,3 +126,34 @@ jobs:
           tfvars_json: ${{ vars.TFVARS_JSON }}
           image: smartway-backend:ci-${{ github.sha }}
           infra_commit: 19a2aa43a546b867bf277924bf801661dd2d704a
+
+  deploy_production:
+    name: Deploy production
+    needs: [tests, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.docker.outputs.image_artifact }}
+      - name: Verify and load the scanned image
+        run: |
+          sha256sum --check backend-image.tar.sha256
+          docker load --input backend-image.tar
+      - name: Deploy using the pinned production action
+        uses: WayMakers-Hackaton/smartway-infra-config/.github/actions/deploy-production@4992fd467a52181f76201fe902f1cd02744ded83
+        with:
+          role_arn: ${{ vars.AWS_INFRA_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+          state_bucket: ${{ vars.STATE_BUCKET }}
+          tfvars_json: ${{ vars.TFVARS_JSON }}
+          image: smartway-backend:ci-${{ github.sha }}
+          infra_commit: 4992fd467a52181f76201fe902f1cd02744ded83
